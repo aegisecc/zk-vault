@@ -118,3 +118,7 @@ src/pages/         Auth, Vault, Shared, Settings
 tests/             crypto.test.ts, e2e.test.ts
 scripts/           browser-smoke.mjs
 ```
+
+---
+
+© 2026 Rafaiel Basem. All rights reserved. ZK Vault™ is a trademark of Rafaiel Basem. This code is published for viewing only. See [LICENSE](LICENSE).
