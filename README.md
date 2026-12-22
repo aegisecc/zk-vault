@@ -1,7 +1,11 @@
 # ZK Vault
 
+[![Tests](https://github.com/aegisecc/zk-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/aegisecc/zk-vault/actions/workflows/ci.yml)
+
 A zero-knowledge password manager: React + Web Crypto in the browser, a small Node/SQLite server
 that only ever stores ciphertext.
+
+![ZK Vault: the vault view, with a breached password flagged](docs/screenshots/vault.png)
 
 ## Run it
 
