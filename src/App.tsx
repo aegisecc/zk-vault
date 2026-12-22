@@ -7,6 +7,7 @@ import { SharedPage } from "./pages/Shared";
 import { SettingsPage } from "./pages/Settings";
 import { GeneratorPanel } from "./components/Generator";
 import { Button, Card } from "./components/ui";
+import { LOCAL_ONLY } from "./platform";
 
 function Layout({ children }: { children: React.ReactNode }) {
   const { session, lock } = useSession();
@@ -20,7 +21,7 @@ function Layout({ children }: { children: React.ReactNode }) {
           <span className="mr-4 font-semibold">ZK Vault</span>
           <nav className="flex flex-wrap gap-1">
             <NavLink to="/vault" className={link}>Vault</NavLink>
-            <NavLink to="/shared" className={link}>Shared</NavLink>
+            {!LOCAL_ONLY && <NavLink to="/shared" className={link}>Shared</NavLink>}
             <NavLink to="/generator" className={link}>Generator</NavLink>
             <NavLink to="/settings" className={link}>Settings</NavLink>
           </nav>
@@ -51,7 +52,7 @@ function Routed() {
     <Layout>
       <Routes>
         <Route path="/vault" element={<VaultPage />} />
-        <Route path="/shared" element={<SharedPage />} />
+        {!LOCAL_ONLY && <Route path="/shared" element={<SharedPage />} />}
         <Route path="/settings" element={<SettingsPage />} />
         <Route
           path="/generator"

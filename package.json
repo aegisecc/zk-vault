@@ -10,7 +10,9 @@
     "start": "node server/index.js",
     "test": "vitest run",
     "typecheck": "tsc -p .",
-    "smoke": "node scripts/browser-smoke.mjs"
+    "smoke": "node scripts/browser-smoke.mjs",
+    "build:web-app": "tsc -p . && vite build --mode app",
+    "build:android": "npm run build:web-app && cd android && gradlew assembleRelease"
   },
   "dependencies": {
     "@zxcvbn-ts/core": "^4.3.0",

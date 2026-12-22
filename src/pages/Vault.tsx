@@ -10,6 +10,7 @@ const selectClass =
   "rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-emerald-500";
 import { EntryForm } from "../components/EntryForm";
 import { ShareModal } from "../components/ShareModal";
+import { LOCAL_ONLY } from "../platform";
 
 /** Only http(s) links are ever rendered as clickable — blocks javascript:/data: URLs from shared entries. */
 export function safeUrl(raw: string): string | null {
@@ -184,7 +185,7 @@ export function VaultPage() {
                       Open ↗
                     </a>
                   )}
-                  <Button size="sm" variant="ghost" onClick={() => setSharing(e)}>Share</Button>
+                  {!LOCAL_ONLY && <Button size="sm" variant="ghost" onClick={() => setSharing(e)}>Share</Button>}
                 </div>
               </li>
             );

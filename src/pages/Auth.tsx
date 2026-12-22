@@ -7,6 +7,54 @@ import { Alert, Button, Card, Field, Input, SecretInput, errorMessage } from "..
 import { StrengthMeter, loadStrength, useStrength } from "../components/Strength";
 import { RecoveryCodeModal } from "../components/RecoveryCode";
 import { useSession } from "../context/SessionContext";
+import { LOCAL_ONLY, localServer } from "../platform";
+import { importBackup } from "../core/localServer";
+
+/** Offline app only: load an exported encrypted backup onto this device. */
+function RestoreBackup({ onRestored }: { onRestored: (username: string) => void }) {
+  const [pending, setPending] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ tone: "red" | "green" | "amber"; text: string } | null>(null);
+
+  const load = async (text: string, overwrite: boolean) => {
+    try {
+      const u = await importBackup(localServer().store, text, overwrite);
+      setPending(null);
+      setMsg({ tone: "green", text: `Restored "${u}". Unlock it with that account's master password.` });
+      onRestored(u);
+    } catch (e) {
+      const m = errorMessage(e);
+      if (m.includes("already exists")) {
+        setPending(text);
+        setMsg({ tone: "amber", text: `${m}. Replace it with the backup? The current copy on this phone will be lost.` });
+      } else setMsg({ tone: "red", text: m });
+    }
+  };
+
+  return (
+    <div className="space-y-2 border-t border-zinc-800 pt-4">
+      <label className="block cursor-pointer text-center text-sm text-zinc-400 hover:text-white">
+        Restore from encrypted backup…
+        <input
+          type="file"
+          accept=".json,application/json"
+          className="sr-only"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) await load(await f.text(), false);
+          }}
+        />
+      </label>
+      {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+      {pending && (
+        <div className="flex gap-2">
+          <Button type="button" variant="danger" size="sm" onClick={() => load(pending, true)}>Replace</Button>
+          <Button type="button" size="sm" onClick={() => (setPending(null), setMsg(null))}>Cancel</Button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function Shell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
@@ -31,6 +79,7 @@ const friendly = (e: unknown) => {
     if (e.status === 429) return "Too many attempts. Wait a bit and try again.";
     if (e.code === "invalid_credentials") return "Wrong username or password.";
   }
+  if (e instanceof TypeError && /fetch/i.test(e.message)) return "Can't reach the server. Check your connection and try again.";
   return errorMessage(e);
 };
 
@@ -74,6 +123,7 @@ export function LoginPage() {
           <Link to="/recover" className="text-zinc-400 hover:underline">Forgot password?</Link>
         </div>
       </form>
+      {LOCAL_ONLY && <div className="mt-4"><RestoreBackup onRestored={setUsername} /></div>}
     </Shell>
   );
 }

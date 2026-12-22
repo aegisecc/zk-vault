@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { clearClipboard, writeClipboard } from "../platform";
 
 interface Toast {
   id: number;
@@ -29,8 +30,7 @@ export function ClipboardProvider({ children }: { children: ReactNode }) {
     if (lastCopied.current === null) return;
     try {
       // Only wipe if it's still what we put there (readText may be denied — then wipe anyway).
-      const current = await navigator.clipboard.readText().catch(() => lastCopied.current);
-      if (current === lastCopied.current) await navigator.clipboard.writeText("");
+      await clearClipboard(lastCopied.current);
     } catch {
       /* page not focused; nothing we can do */
     }
@@ -40,7 +40,7 @@ export function ClipboardProvider({ children }: { children: ReactNode }) {
   const copy = useCallback(
     async (text: string, label: string, clearAfterSeconds = 30) => {
       try {
-        await navigator.clipboard.writeText(text);
+        await writeClipboard(text);
         lastCopied.current = text;
         clearTimeout(timer.current);
         timer.current = window.setTimeout(clear, clearAfterSeconds * 1000);

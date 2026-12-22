@@ -7,6 +7,8 @@ import { Alert, Badge, Button, Card, Field, Input, SecretInput, errorMessage } f
 import { Fingerprint } from "../components/ShareModal";
 import { RecoveryCodeModal } from "../components/RecoveryCode";
 import { useNewMasterPassword } from "./Auth";
+import { LOCAL_ONLY, localServer, saveFile } from "../platform";
+import { exportBackup } from "../core/localServer";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -24,6 +26,7 @@ export function SettingsPage() {
   const settings = session.vault.settings;
 
   useEffect(() => {
+    if (LOCAL_ONLY) return;
     void fingerprint(session.publicKey).then(setMyFp);
   }, [session.publicKey]);
 
@@ -136,6 +139,25 @@ export function SettingsPage() {
         </label>
       </Section>
 
+      {LOCAL_ONLY && (
+        <Section title="Backup">
+          <p className="text-sm text-zinc-400">
+            Your vault lives only on this phone. Export an encrypted backup regularly and keep it somewhere else (cloud drive,
+            computer). It's useless without your master password or recovery code, and you can restore it from the sign-in screen.
+          </p>
+          <Button onClick={async () => {
+            try {
+              const text = await exportBackup(localServer().store, session.username);
+              saveFile(`zk-vault-backup-${session.username}-${new Date().toISOString().slice(0, 10)}.json`, text, "application/json");
+            } catch (e) {
+              toast(errorMessage(e), "err");
+            }
+          }}>Export encrypted backup</Button>
+        </Section>
+      )}
+
+      {!LOCAL_ONLY && (
+        <>
       <Section title="Your sharing identity">
         <p className="text-sm text-zinc-400">
           People who share with you should compare this fingerprint with what their app shows for <strong>{session.username}</strong>.
@@ -169,6 +191,9 @@ export function SettingsPage() {
         )}
       </Section>
 
+        </>
+      )}
+
       <Section title="Change master password">
         <form onSubmit={submitPassword} className="space-y-3">
           <Field label="Current master password">{(id) => <SecretInput id={id} value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required />}</Field>
@@ -190,7 +215,7 @@ export function SettingsPage() {
       </Section>
 
       <Section title="Delete account">
-        <p className="text-sm text-zinc-400">Permanently deletes your vault and every share you've sent from the server. This cannot be undone.</p>
+        <p className="text-sm text-zinc-400">{LOCAL_ONLY ? "Permanently deletes your vault from this phone. Backups you exported still work. This cannot be undone." : "Permanently deletes your vault and every share you've sent from the server. This cannot be undone."}</p>
         <form onSubmit={submitDelete} className="space-y-3">
           <Field label="Master password">{(id) => <SecretInput id={id} value={delPassword} onChange={(e) => setDelPassword(e.target.value)} autoComplete="current-password" required />}</Field>
           <Field label={`Type "${session.username}" to confirm`}>{(id) => <Input id={id} value={delConfirm} onChange={(e) => setDelConfirm(e.target.value)} autoComplete="off" />}</Field>

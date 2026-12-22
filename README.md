@@ -21,12 +21,36 @@ Config via env: `PORT`, `HOST` (default `127.0.0.1`), `DATA_DIR` (default `./dat
 ## Tests
 
 ```bash
-npm test                                   # 36 unit + end-to-end tests (real client ↔ real server)
+npm test                                   # 43 unit + end-to-end tests (real client ↔ real server)
 npm start & npm run smoke -- http://127.0.0.1:8787   # drives the real UI in Edge via playwright-core
 ```
 
 The e2e suite includes attack cases: server swapping public keys, tampering with shares, password
 guessing, KDF downgrade, concurrent device writes, and checks that the database contains no plaintext.
+
+## Android app (standalone, offline)
+
+`android/` wraps the same UI in a WebView with **no server**: an on-device backend
+(`src/core/localServer.ts`) speaks the same API as `server/`, and stores the same ciphertext-only
+records in the app's private IndexedDB. Sharing is hidden (it needs other users).
+
+```bash
+npm run build:android      # web assets (vite --mode app) → android/app/src/main/assets/www, then release APK
+# APK: android/app/build/outputs/apk/release/app-release.apk
+```
+
+- Served from `https://appassets.androidplatform.net` via `WebViewAssetLoader`: a secure context
+  (Web Crypto) that is private to the app. CSP is a `<meta>` tag (no server headers).
+- `FLAG_SECURE` (no screenshots / recents thumbnails), `allowBackup=false`, HTTPS-only with system CAs,
+  external links open in the browser, WebView DevTools only in debug builds.
+- Native bridge (`addWebMessageListener`, our origin only): clipboard copies flagged sensitive,
+  clipboard clearing, and saving files through the system picker.
+- **Backups**: Settings → *Export encrypted backup*; restore from the sign-in screen. The file holds only
+  ciphertext/salts/hashes. Uninstalling the app or clearing its data deletes the vault, so export first.
+- Release signing key: `android/keystore/` (gitignored). **Back it up** — without it you can't ship
+  updates that install over the existing app (and its data).
+- On-device test: install the debug build, `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`,
+  then `node scripts/android-smoke.mjs setup` / `verify` (after an app restart).
 
 ## Design
 

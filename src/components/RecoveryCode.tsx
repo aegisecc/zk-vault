@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Alert, Button, Modal } from "./ui";
 import { useClipboard } from "../hooks/useClipboard";
+import { isNativeApp, saveFile } from "../platform";
 
 /** Shown exactly once after the code is generated. The user must confirm they saved it. */
 export function RecoveryCodeModal({ code, username, onDone }: { code: string; username: string; onDone: () => void }) {
@@ -9,12 +10,7 @@ export function RecoveryCodeModal({ code, username, onDone }: { code: string; us
 
   const download = () => {
     const text = `ZK Vault recovery code\nAccount: ${username}\nCreated: ${new Date().toISOString()}\n\n${code}\n\nAnyone with this code AND access to your account's server data can reset your master password.\nKeep it offline (printed, or in a safe). It will not be shown again.\n`;
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `zk-vault-recovery-${username}.txt`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveFile(`zk-vault-recovery-${username}.txt`, text);
   };
 
   return (
@@ -29,8 +25,8 @@ export function RecoveryCodeModal({ code, username, onDone }: { code: string; us
         </div>
         <div className="flex gap-2">
           <Button onClick={() => copy(code, "Recovery code", 60)}>Copy</Button>
-          <Button onClick={download}>Download .txt</Button>
-          <Button onClick={() => window.print()}>Print</Button>
+          <Button onClick={download}>{isNativeApp() ? "Save to file" : "Download .txt"}</Button>
+          {!isNativeApp() && <Button onClick={() => window.print()}>Print</Button>}
         </div>
         <Alert tone="amber">It will not be shown again. Using it replaces it with a new one.</Alert>
         <label className="flex items-center gap-2 text-sm">

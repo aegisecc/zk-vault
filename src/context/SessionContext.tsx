@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Api } from "../core/api";
 import { logout as apiLogout, type Session } from "../core/account";
+import { LOCAL_ONLY, apiFetch } from "../platform";
 
 interface Ctx {
   session: Session | null;
@@ -34,7 +35,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [rev, setRev] = useState(0);
   const [lockReason, setLockReason] = useState<string | null>(null);
   const [lastUsername, setLastUsername] = useState(readLastUser);
-  const api = useMemo(() => new Api(""), []);
+  const api = useMemo(() => new Api("", apiFetch), []);
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
 
@@ -92,7 +93,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", onVis);
     // On tab close, best-effort revoke the server session (keepalive survives unload).
     const onHide = () => {
-      if (api.token) {
+      if (!LOCAL_ONLY && api.token) {
         void fetch("/api/logout", { method: "POST", keepalive: true, headers: { Authorization: `Bearer ${api.token}` } }).catch(() => {});
       }
     };
