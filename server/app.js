@@ -11,6 +11,7 @@ const SESSION_TTL_MS = 12 * 60 * 60_000; // absolute lifetime
 const SESSION_IDLE_MS = 60 * 60_000; // idle timeout (client auto-locks sooner)
 const DEFAULT_KDF = { alg: "argon2id", m: 65536, t: 3, p: 1 };
 const MAX_VAULT = 8 * 1024 * 1024;
+const MAX_SHARES_PER_OWNER = 1000;
 
 class HttpError extends Error {
   constructor(status, code, message = code) {
@@ -52,22 +53,35 @@ const authKeyField = (v, name = "authKey") => b64(v, name, 40, 64);
 
 // ---------- app ----------
 
-export function createApp({ db, secret, staticDir, now = Date.now, limiterOptions } = {}) {
+/** Security events as one JSON line each on stderr. Never include keys, tokens or vault data. */
+function logEvent(event, details) {
+  console.warn(JSON.stringify({ time: new Date().toISOString(), event, ...details }));
+}
+
+export function createApp({ db, secret, staticDir, now = Date.now, limiterOptions, registerMax = 20, preloginMax = 300, maxSharesPerOwner = MAX_SHARES_PER_OWNER, requireHttps = false, log = logEvent } = {}) {
   if (!db) throw new Error("db required");
   if (!secret || secret.length < 32) throw new Error("server secret (>=32 chars) required");
 
   const app = express();
   app.disable("x-powered-by");
   app.use(securityHeaders);
+  if (requireHttps) {
+    app.use((req, res, next) => {
+      if (req.secure) return next();
+      // Never redirect API calls: the client would already have sent its secret in the clear.
+      if (req.path.startsWith("/api") || !["GET", "HEAD"].includes(req.method)) return next(new HttpError(403, "https_required"));
+      res.redirect(308, `https://${req.get("host")}${req.originalUrl}`);
+    });
+  }
   app.use("/api", (req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     next();
   });
-  app.use("/api", express.json({ limit: "12mb" }));
-
   const loginLimiter = new Limiter({ ...limiterOptions, now }); // keyed by account+ip, with lockout
   const accountLimiter = new Limiter({ windowMax: 200, now }); // keyed by account, window only
   const ipLimiter = new Limiter({ windowMax: 200, freeFailures: 20, now }); // keyed by ip
+  const registerLimiter = new Limiter({ windowMax: registerMax, now }); // keyed by ip; each account can store megabytes
+  const preloginLimiter = new Limiter({ windowMax: preloginMax, now }); // keyed by ip
 
   const q = {
     userByName: db.prepare("SELECT * FROM users WHERE username = ?"),
@@ -77,6 +91,7 @@ export function createApp({ db, secret, staticDir, now = Date.now, limiterOption
     touchSession: db.prepare("UPDATE sessions SET last_seen = ? WHERE token_hash = ?"),
     deleteSession: db.prepare("DELETE FROM sessions WHERE token_hash = ?"),
     deleteSessionsExcept: db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?"),
+    purgeSessions: db.prepare("DELETE FROM sessions WHERE expires_at < ? OR last_seen < ?"),
     deleteAllSessions: db.prepare("DELETE FROM sessions WHERE user_id = ?"),
   };
 
@@ -90,6 +105,7 @@ export function createApp({ db, secret, staticDir, now = Date.now, limiterOption
   function issueSession(userId) {
     const token = newToken();
     const t = now();
+    q.purgeSessions.run(t, t - SESSION_IDLE_MS);
     q.insertSession.run(sha256(token), userId, t, t + SESSION_TTL_MS, t);
     return token;
   }
@@ -106,6 +122,7 @@ export function createApp({ db, secret, staticDir, now = Date.now, limiterOption
     if (!user || !ok) {
       loginLimiter.failure(limKey);
       ipLimiter.failure(`ip:${req.ip}`);
+      log(which === "rc" ? "recovery_failed" : "login_failed", { username: uname, ip: req.ip });
       throw new HttpError(401, "invalid_credentials", "invalid username or password");
     }
     loginLimiter.success(limKey);
@@ -127,6 +144,20 @@ export function createApp({ db, secret, staticDir, now = Date.now, limiterOption
     next();
   };
 
+  // Bodies are parsed late and small. Only the two routes that carry a whole vault accept
+  // megabytes, and only after the registration limit or the session check has passed.
+  const vaultBody = express.json({ limit: "12mb" });
+  app.post("/api/register", (req, _res, next) => {
+    try {
+      rateLimit([[registerLimiter, req.ip]]);
+      next();
+    } catch (e) {
+      next(e);
+    }
+  }, vaultBody);
+  app.put("/api/vault", requireAuth, vaultBody);
+  app.use("/api", express.json({ limit: "400kb" }));
+
   const route = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
 
   const keyBundle = (u) => ({
@@ -144,13 +175,13 @@ export function createApp({ db, secret, staticDir, now = Date.now, limiterOption
   // ----- unauthenticated -----
 
   app.post("/api/prelogin", route((req, res) => {
+    rateLimit([[preloginLimiter, req.ip]]);
     const uname = username(req.body?.username);
     const u = q.userByName.get(uname);
     res.json(u ? { salt: u.salt, kdf: JSON.parse(u.kdf) } : { salt: fakeSalt(secret, uname), kdf: DEFAULT_KDF });
   }));
 
   app.post("/api/register", route(async (req, res) => {
-    rateLimit([[ipLimiter, `reg:${req.ip}`]]);
     const b = req.body ?? {};
     const uname = username(b.username);
     const rec = {
@@ -214,6 +245,7 @@ export function createApp({ db, secret, staticDir, now = Date.now, limiterOption
       b64(b.wrappedVaultKey, "wrappedVaultKey", 40, 200),
       b64(b.newWrappedVaultKeyRecovery, "newWrappedVaultKeyRecovery", 40, 200), now(), u.id,
     );
+    log("recovery_used", { username: uname, ip: req.ip });
     q.deleteAllSessions.run(u.id); // recovery = possible compromise: kill every session
     res.json({ token: issueSession(u.id), ...keyBundle(q.userById.get(u.id)) });
   }));
@@ -257,6 +289,7 @@ export function createApp({ db, secret, staticDir, now = Date.now, limiterOption
       b64(b.wrappedVaultKey, "wrappedVaultKey", 40, 200), now(), req.user.id,
     );
     q.deleteSessionsExcept.run(req.user.id, req.tokenHash); // log out other devices
+    log("password_changed", { username: req.user.username, ip: req.ip });
     res.json({ ok: true });
   }));
 
@@ -273,6 +306,7 @@ export function createApp({ db, secret, staticDir, now = Date.now, limiterOption
   app.post("/api/account/delete", route(async (req, res) => {
     await checkCredential(req, req.user, authKeyField(req.body?.currentAuthKey, "currentAuthKey"), "pw", req.user.username);
     db.prepare("DELETE FROM users WHERE id=?").run(req.user.id); // cascades sessions + shares
+    log("account_deleted", { username: req.user.username, ip: req.ip });
     res.status(204).end();
   }));
 
@@ -295,6 +329,8 @@ export function createApp({ db, secret, staticDir, now = Date.now, limiterOption
     const ciphertext = b64(b.ciphertext, "ciphertext", 40, 256 * 1024);
     const t = now();
     const id = newId();
+    const { n } = db.prepare("SELECT COUNT(*) AS n FROM shares WHERE owner_id=? AND NOT (recipient_id=? AND entry_id=?)").get(req.user.id, to.id, entryId);
+    if (n >= maxSharesPerOwner) throw new HttpError(403, "too_many_shares", "share limit reached, revoke some first");
     db.prepare(`INSERT INTO shares (id, owner_id, recipient_id, entry_id, salt, ciphertext, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (owner_id, recipient_id, entry_id) DO UPDATE SET salt=excluded.salt, ciphertext=excluded.ciphertext, updated_at=excluded.updated_at`)
@@ -331,8 +367,9 @@ export function createApp({ db, secret, staticDir, now = Date.now, limiterOption
   }
 
   // eslint-disable-next-line no-unused-vars
-  app.use((err, _req, res, _next) => {
+  app.use((err, req, res, _next) => {
     if (err instanceof HttpError) {
+      if (err.status === 429) log("rate_limited", { path: req.path, ip: req.ip });
       if (err.retryAfter) res.setHeader("Retry-After", String(err.retryAfter));
       return res.status(err.status).json({ error: err.code, message: err.message });
     }

@@ -1,4 +1,4 @@
-import { BrowserRouter, NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, NavLink, Navigate, Route, Routes } from "react-router";
 import { SessionProvider, useSession } from "./context/SessionContext";
 import { ClipboardProvider } from "./hooks/useClipboard";
 import { LoginPage, RecoverPage, RegisterPage } from "./pages/Auth";

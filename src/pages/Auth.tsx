@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router";
 import { ApiError } from "../core/api";
 import { MIN_PASSWORD_LENGTH, login, recover, register, type Session } from "../core/account";
 import { pwnedCount } from "../crypto/hibp";

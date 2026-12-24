@@ -37,6 +37,7 @@ export class Limiter {
     Object.assign(this, { freeFailures, maxLockMs, windowMs, windowMax, now });
     this.fail = new Map(); // key -> { count, lockedUntil }
     this.hits = new Map(); // key -> { start, n }
+    this.lastSweep = 0;
   }
 
   /** Returns ms to wait, or 0 if allowed. Counts the attempt against the window. */
@@ -46,6 +47,7 @@ export class Limiter {
     if (f && f.lockedUntil > t) return f.lockedUntil - t;
     let h = this.hits.get(key);
     if (!h || t - h.start > this.windowMs) this.hits.set(key, (h = { start: t, n: 0 }));
+    if (this.hits.size + this.fail.size > 10_000 && t - this.lastSweep > 60_000) this.sweep(t);
     if (++h.n > this.windowMax) return h.start + this.windowMs - t;
     return 0;
   }
@@ -53,10 +55,18 @@ export class Limiter {
   failure(key) {
     const f = this.fail.get(key) ?? { count: 0, lockedUntil: 0 };
     f.count++;
+    f.last = this.now();
     if (f.count > this.freeFailures) {
       f.lockedUntil = this.now() + Math.min(this.maxLockMs, 1000 * 2 ** (f.count - this.freeFailures));
     }
     this.fail.set(key, f);
+  }
+
+  /** Drop expired entries so an attacker rotating keys can't grow memory without bound. */
+  sweep(t) {
+    this.lastSweep = t;
+    for (const [k, h] of this.hits) if (t - h.start > this.windowMs) this.hits.delete(k);
+    for (const [k, f] of this.fail) if (f.lockedUntil <= t && t - f.last > this.maxLockMs) this.fail.delete(k);
   }
 
   success(key) {

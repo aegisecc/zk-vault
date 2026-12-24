@@ -18,7 +18,9 @@ if (!secret) {
 }
 
 const db = openDb(join(dataDir, "vault.db"));
-const app = createApp({ db, secret, staticDir: join(root, "dist") });
+// Behind a TLS proxy (TRUST_PROXY set) plain HTTP is refused. REQUIRE_HTTPS=0 turns that off.
+const requireHttps = Boolean(process.env.TRUST_PROXY) && process.env.REQUIRE_HTTPS !== "0";
+const app = createApp({ db, secret, staticDir: join(root, "dist"), requireHttps });
 if (process.env.TRUST_PROXY) app.set("trust proxy", process.env.TRUST_PROXY);
 
 const port = Number(process.env.PORT ?? 8787);
